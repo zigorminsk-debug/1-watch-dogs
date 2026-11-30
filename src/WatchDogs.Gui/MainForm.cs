@@ -921,23 +921,50 @@ namespace WatchDogs.Gui
 
                 foreach (var s in st.Services)
                 {
+                    // Pending = first check has not run yet — not a failure.
+                    var pending = string.Equals(s.State, "Pending", StringComparison.OrdinalIgnoreCase)
+                                  || string.IsNullOrEmpty(s.LastCheckTimeUtc);
+                    string healthText;
+                    if (!s.Enabled || string.Equals(s.State, "Disabled", StringComparison.OrdinalIgnoreCase))
+                        healthText = "—";
+                    else if (pending)
+                        healthText = "…";
+                    else
+                        healthText = s.LastCheckHealthy ? "OK" : "FAIL";
+
                     var r = _gridStatus.Rows.Add(
                         string.IsNullOrWhiteSpace(s.DisplayName)
                             ? s.TargetServiceName
                             : s.DisplayName + " (" + s.TargetServiceName + ")",
                         s.TargetServiceStatus ?? "—",
-                        s.Enabled ? (s.LastCheckHealthy ? "OK" : "FAIL") : "—",
+                        healthText,
                         s.State ?? "—",
                         s.LastCheckMessage ?? "—",
                         s.TotalChecks + " / " + s.TotalRestarts,
                         s.LastCheckTimeUtc ?? "—");
 
                     var row = _gridStatus.Rows[r];
-                    if (s.Enabled && s.State != "Disabled")
+                    if (s.Enabled && !pending && s.State != "Disabled")
                     {
                         row.Cells[2].Style.ForeColor = s.LastCheckHealthy ? Color.Green : Color.Firebrick;
                         if (!s.LastCheckHealthy)
                             row.Cells[2].Style.Font = new Font(_gridStatus.Font, FontStyle.Bold);
+                    }
+                    else if (pending)
+                    {
+                        row.Cells[2].Style.ForeColor = Color.DimGray;
+                    }
+
+                    // Highlight real Windows status when service is down
+                    if (string.Equals(s.TargetServiceStatus, "Stopped", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(s.TargetServiceStatus, "NOT_FOUND", StringComparison.OrdinalIgnoreCase))
+                    {
+                        row.Cells[1].Style.ForeColor = Color.Firebrick;
+                        row.Cells[1].Style.Font = new Font(_gridStatus.Font, FontStyle.Bold);
+                    }
+                    else if (string.Equals(s.TargetServiceStatus, "Running", StringComparison.OrdinalIgnoreCase))
+                    {
+                        row.Cells[1].Style.ForeColor = Color.Green;
                     }
                 }
 

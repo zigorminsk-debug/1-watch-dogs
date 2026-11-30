@@ -59,10 +59,24 @@ namespace WatchDogs.Core
                 _engineMessage = "Ожидание " + config.BootDelayMinutes + " мин после загрузки системы";
                 Publish(config, null);
 
-                if (_stopEvent.Wait(delay))
+                // Keep publishing live Windows status during the boot delay so the
+                // GUI shows Running/Stopped instead of "?" / FAIL.
+                var waited = TimeSpan.Zero;
+                var slice = TimeSpan.FromSeconds(5);
+                while (waited < delay)
                 {
-                    Log.Info("Мониторинг остановлен во время задержки после загрузки.");
-                    return;
+                    var step = delay - waited;
+                    if (step > slice) step = slice;
+                    if (_stopEvent.Wait(step))
+                    {
+                        Log.Info("Мониторинг остановлен во время задержки после загрузки.");
+                        return;
+                    }
+                    waited += step;
+                    _engineMessage = "Ожидание " + config.BootDelayMinutes +
+                                     " мин после загрузки системы (осталось ~" +
+                                     Math.Max(0, (int)(delay - waited).TotalMinutes) + " мин)";
+                    Publish(config, null);
                 }
             }
 
@@ -265,14 +279,20 @@ namespace WatchDogs.Core
                         }
                         else
                         {
+                            // Before the first check (boot delay): show the REAL
+                            // Windows service status, not "?" / FAIL.
+                            var winStatus = HealthChecker.GetServiceStatusText(svc.TargetServiceName);
                             status.Services.Add(new ServiceStatus
                             {
                                 TargetServiceName = svc.TargetServiceName,
                                 DisplayName = svc.DisplayName,
                                 Enabled = svc.MonitoringEnabled,
                                 State = svc.MonitoringEnabled ? "Pending" : "Disabled",
-                                TargetServiceStatus = "?",
-                                LastCheckMessage = "Ожидание первой проверки"
+                                TargetServiceStatus = winStatus,
+                                LastCheckHealthy = false,
+                                LastCheckMessage = svc.MonitoringEnabled
+                                    ? "Ожидание первой проверки (Windows: " + winStatus + ")"
+                                    : "Мониторинг отключён"
                             });
                         }
                     }
